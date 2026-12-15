@@ -1,5 +1,6 @@
 import sqlite3
 import time
+import re
 
 def init_db():
     conn = sqlite3.connect("tutor.db")
@@ -77,21 +78,16 @@ def del_trigger(keyword):
     conn.commit()
     conn.close()
 
-def normalize(text: str) -> str:
-    text = text.lower()
-    for suf in ["иал", "тор", "ы", "а", "у", "е", "и", "ом", "ам", "ами"]:
-        text = text.replace(suf, "")
-    return text
-
 def find_trigger(text: str):
     conn = sqlite3.connect("tutor.db")
     c = conn.cursor()
     c.execute("SELECT keyword, answer, button_text, button_url FROM triggers")
     rows = c.fetchall()
     conn.close()
-    t_norm = normalize(text)
+    t_low = text.lower()
     for kw, ans, bt, bu in rows:
-        if normalize(kw) in t_norm or kw in text.lower():
+        pattern = r"(?<![а-яa-z0-9])" + re.escape(kw.lower()) + r"(?![а-яa-z0-9])"
+        if re.search(pattern, t_low):
             return {"keyword": kw, "answer": ans, "button_text": bt, "button_url": bu}
     return None
 
