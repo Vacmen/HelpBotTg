@@ -18,7 +18,8 @@ from database import (
     set_context, get_context, is_spam,
     log_message, get_top_period, get_info,
     set_role, get_role, get_all_roles,
-    get_warns, add_warn, reset_warns
+    get_warns, add_warn, reset_warns,
+    add_punishment, get_expired_punishments
 )
 
 ANSWER_DELETE_SECONDS = 30
@@ -67,6 +68,33 @@ def build_top(chat_id, seconds):
         InlineKeyboardButton(text="📅 Месяц", callback_data="top_month"),
     ]])
     return text, kb
+
+# --- фоновый чекер наказаний ---
+async def punishment_checker():
+    while True:
+        try:
+            expired = get_expired_punishments()
+            for user_id, chat_id, first_name, ptype in expired:
+                try:
+                    if ptype == "mute":
+                        await bot.restrict_chat_member(
+                            chat_id, user_id,
+                            permissions=ChatPermissions(
+                                can_send_messages=True,
+                                can_send_media_messages=True,
+                                can_send_other_messages=True,
+                                can_add_web_page_previews=True
+                            )
+                        )
+                        await bot.send_message(chat_id, f"🔊 {first_name}, мут снят. Больше не нарушай!")
+                    elif ptype == "ban":
+                        await bot.unban_chat_member(chat_id, user_id)
+                        await bot.send_message(chat_id, f"🔨 {first_name}, бан истёк. Больше не нарушай!")
+                except Exception as e:
+                    print(f"UNPUNISH FAILED: {e}")
+        except Exception as e:
+            print(f"CHECKER ERROR: {e}")
+        await asyncio.sleep(60)
 
 # --- ЛС управление ---
 @dp.message(Command("start"), F.chat.type == "private")
@@ -190,6 +218,7 @@ async def main_handler(message: Message):
                 await message.chat.restrict(target.id,
                     permissions=ChatPermissions(can_send_messages=False),
                     until_date=until)
+                add_punishment(target.id, message.chat.id, target.first_name, "mute", until.timestamp())
                 await message.reply(f"🔇 {target.first_name} замучен на {m.group(1)}. Причина: {reason}")
             except Exception:
                 await message.reply("❌ Не могу замутить.")
@@ -221,6 +250,7 @@ async def main_handler(message: Message):
                 if secs:
                     until = datetime.now() + timedelta(seconds=secs)
                     await message.chat.ban(target.id, until_date=until)
+                    add_punishment(target.id, message.chat.id, target.first_name, "ban", until.timestamp())
                     await message.reply(f"🔨 {target.first_name} забанен на {m.group(1)}. Причина: {reason}")
                 else:
                     await message.chat.ban(target.id)
@@ -314,4 +344,7 @@ if __name__ == '__main__':
     init_db()
     threading.Thread(target=run_flask, daemon=True).start()
     print("CoreHelp запущен...")
-    asyncio.run(dp.start_polling(bot))
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    loop.create_task(punishment_checker())
+    loop.run_until_complete(dp.start_polling(bot))
