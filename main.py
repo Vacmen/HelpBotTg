@@ -7,7 +7,10 @@ from datetime import datetime, timedelta
 from flask import Flask
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, ChatPermissions
+from aiogram.types import (
+    Message, InlineKeyboardMarkup, InlineKeyboardButton,
+    ChatPermissions
+)
 
 from config import BOT_TOKEN, MAIN_ADMIN_ID
 from database import (
@@ -91,9 +94,12 @@ async def add_cmd(message: Message):
 async def del_cmd(message: Message):
     if message.from_user.id != MAIN_ADMIN_ID:
         return
-    kw = message.text.split(" ", 1)[1].strip()
-    del_trigger(kw)
-    await message.answer(f"🗑 `{kw}` удалён")
+    try:
+        kw = message.text.split(" ", 1)[1].strip()
+        del_trigger(kw)
+        await message.answer(f"🗑 `{kw}` удалён")
+    except Exception:
+        await message.answer("Формат: `/del слово`")
 
 # --- приветствие ---
 @dp.message(F.new_chat_members)
@@ -108,7 +114,7 @@ async def welcome(message: Message):
             ]])
         )
 
-# --- ЕДИНЫЙ ОБРАБОТЧИК СООБЩЕНИЙ В ЧАТЕ ---
+# --- ЕДИНЫЙ ОБРАБОТЧИК ЧАТА ---
 @dp.message(F.chat.type.in_({"group", "supergroup"}), F.text)
 async def main_handler(message: Message):
     if message.from_user.is_bot:
@@ -142,10 +148,10 @@ async def main_handler(message: Message):
                 lines.append(f"{role_label}: {u.first_name} ({uname}){title}")
             if not lines:
                 await message.answer("Админов нет.")
-                return
-            await message.answer("👑 **Админы чата:**\n" + "\n".join(lines), parse_mode="Markdown")
-        except Exception:
-            await message.answer("❌ Не могу получить список админов (бот не админ?).")
+            else:
+                await message.answer("👑 **Админы чата:**\n" + "\n".join(lines), parse_mode="Markdown")
+        except Exception as e:
+            await message.answer(f"❌ Ошибка: {e}")
         return
 
     # 4) Инфо реплаем
@@ -173,6 +179,7 @@ async def main_handler(message: Message):
     if message.reply_to_message:
         target = message.reply_to_message.from_user
 
+        # МУТ
         if lower.startswith("мут"):
             m = re.match(r"мут\s+(\d+\s*[мчд])\s*(.*)", lower)
             if not m:
@@ -183,12 +190,31 @@ async def main_handler(message: Message):
             until = datetime.now() + timedelta(seconds=secs)
             try:
                 await message.chat.restrict(target.id,
-                    permissions=ChatPermissions(can_send_messages=False), until_date=until)
+                    permissions=ChatPermissions(can_send_messages=False),
+                    until_date=until)
                 await message.reply(f"🔇 {target.first_name} замучен на {m.group(1)}. Причина: {reason}")
             except Exception:
                 await message.reply("❌ Не могу замутить.")
             return
 
+        # РАЗМУТ
+        if lower.startswith("размут") or lower.startswith("анмут"):
+            try:
+                await message.chat.restrict(
+                    target.id,
+                    permissions=ChatPermissions(
+                        can_send_messages=True,
+                        can_send_media_messages=True,
+                        can_send_other_messages=True,
+                        can_add_web_page_previews=True
+                    )
+                )
+                await message.reply(f"🔊 {target.first_name} размучен.")
+            except Exception:
+                await message.reply("❌ Не могу снять мут.")
+            return
+
+        # БАН
         if lower.startswith("бан"):
             m = re.match(r"бан\s+(\d+\s*[мчд])?\s*(.*)", lower)
             secs = parse_duration(m.group(1)) if m and m.group(1) else 0
@@ -205,6 +231,7 @@ async def main_handler(message: Message):
                 await message.reply("❌ Не могу забанить.")
             return
 
+        # ВАРН
         if lower.startswith("варн"):
             m = re.match(r"варн\s*(.*)", lower)
             reason = m.group(1) or "не указана"
@@ -219,8 +246,8 @@ async def main_handler(message: Message):
                     pass
             return
 
+        # РОЛЬ
         if lower.startswith("роль"):
-            # Только главный админ может выдавать роли
             if message.from_user.id != MAIN_ADMIN_ID:
                 await message.reply("⛔ Только главный админ может выдавать роли.")
                 return
