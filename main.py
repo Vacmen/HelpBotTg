@@ -114,31 +114,38 @@ async def main_handler(message: Message):
     if message.from_user.is_bot:
         return
 
-    # 1) Логируем каждое сообщение (для топа)
+    # 1) Логируем каждое сообщение
     log_message(message.from_user.id, message.chat.id,
                 message.from_user.username or "", message.from_user.first_name or "")
 
     text = message.text.strip()
     lower = text.lower()
 
-    # 2) Топ с инлайн-кнопками
+    # 2) Топ
     if lower == "топ":
         t, kb = build_top(message.chat.id, 86400)
         sent = await message.answer(t, parse_mode="Markdown", reply_markup=kb)
         asyncio.create_task(delete_later(sent, ANSWER_DELETE_SECONDS))
         return
 
-    # 3) Админы
+    # 3) Реальные админы Telegram
     if lower == "админы":
-        roles = get_all_roles(message.chat.id)
-        if not roles:
-            await message.answer("В этом чате пока никто не назначен.")
-            return
-        lines = []
-        for uid, role, until in roles:
-            until_str = datetime.fromtimestamp(until).strftime("%d.%m %H:%M") if until else "∞"
-            lines.append(f"• `{role}` — {uid} (до {until_str})")
-        await message.answer("👑 **Список ролей:**\n" + "\n".join(lines), parse_mode="Markdown")
+        try:
+            admins = await message.chat.get_administrators()
+            lines = []
+            for admin in admins:
+                u = admin.user
+                status = admin.status
+                role_label = {"creator": "👑 Создатель", "administrator": "🛡 Админ"}.get(status, "❓")
+                title = f" — {admin.custom_title}" if getattr(admin, "custom_title", None) else ""
+                uname = f"@{u.username}" if u.username else "—"
+                lines.append(f"{role_label}: {u.first_name} ({uname}){title}")
+            if not lines:
+                await message.answer("Админов нет.")
+                return
+            await message.answer("👑 **Админы чата:**\n" + "\n".join(lines), parse_mode="Markdown")
+        except Exception:
+            await message.answer("❌ Не могу получить список админов (бот не админ?).")
         return
 
     # 4) Инфо реплаем
@@ -154,7 +161,7 @@ async def main_handler(message: Message):
         last = datetime.fromtimestamp(last_seen).strftime("%d.%m.%Y %H:%M") if last_seen else "—"
         await message.answer(
             f"👤 **{first_name}** (@{username or '—'})\n"
-            f"Роль: {role or 'нет'}\n"
+            f"Роль (бот): {role or 'нет'}\n"
             f"Варнов: {warns}\n"
             f"Сообщений: {messages}\n"
             f"Последний раз: {last}",
@@ -213,6 +220,10 @@ async def main_handler(message: Message):
             return
 
         if lower.startswith("роль"):
+            # Только главный админ может выдавать роли
+            if message.from_user.id != MAIN_ADMIN_ID:
+                await message.reply("⛔ Только главный админ может выдавать роли.")
+                return
             m = re.match(r"роль\s+(\w+)\s*(\d+\s*[мчд])?", lower)
             if not m:
                 await message.reply("Формат: `роль мод 7д`")
