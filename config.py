@@ -1,2 +1,3 @@
-BOT_TOKEN = "9130155899:AAE_ZEhGWBIg8U93pT9qYQnCDZftWAcBF3I"
+import os
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "fallback_токен")
 MAIN_ADMIN_ID = 6169359403
