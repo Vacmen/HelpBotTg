@@ -108,30 +108,27 @@ async def welcome(message: Message):
             ]])
         )
 
-# --- счётчик сообщений ---
-@dp.message(F.chat.type.in_({"group", "supergroup"}), F.text)
-async def counter(message: Message):
-    if message.from_user.is_bot:
-        return
-    log_message(message.from_user.id, message.chat.id,
-                message.from_user.username or "", message.from_user.first_name or "")
-
-# --- основной обработчик ---
+# --- ЕДИНЫЙ ОБРАБОТЧИК СООБЩЕНИЙ В ЧАТЕ ---
 @dp.message(F.chat.type.in_({"group", "supergroup"}), F.text)
 async def main_handler(message: Message):
     if message.from_user.is_bot:
         return
+
+    # 1) Логируем каждое сообщение (для топа)
+    log_message(message.from_user.id, message.chat.id,
+                message.from_user.username or "", message.from_user.first_name or "")
+
     text = message.text.strip()
     lower = text.lower()
 
-    # Топ с инлайн-кнопками
+    # 2) Топ с инлайн-кнопками
     if lower == "топ":
         t, kb = build_top(message.chat.id, 86400)
         sent = await message.answer(t, parse_mode="Markdown", reply_markup=kb)
         asyncio.create_task(delete_later(sent, ANSWER_DELETE_SECONDS))
         return
 
-    # Админы
+    # 3) Админы
     if lower == "админы":
         roles = get_all_roles(message.chat.id)
         if not roles:
@@ -144,7 +141,7 @@ async def main_handler(message: Message):
         await message.answer("👑 **Список ролей:**\n" + "\n".join(lines), parse_mode="Markdown")
         return
 
-    # Инфо реплаем
+    # 4) Инфо реплаем
     if lower == "инфо" and message.reply_to_message:
         user = message.reply_to_message.from_user
         info = get_info(user.id, message.chat.id)
@@ -165,7 +162,7 @@ async def main_handler(message: Message):
         )
         return
 
-    # --- модерация по реплаю ---
+    # 5) Модерация по реплаю
     if message.reply_to_message:
         target = message.reply_to_message.from_user
 
@@ -226,7 +223,7 @@ async def main_handler(message: Message):
             await message.reply(f"✅ {target.first_name} получил роль `{role}` на {m.group(2) or '30д'}.")
             return
 
-    # --- репорт ---
+    # 6) Репорт
     if message.reply_to_message and lower.startswith("репорт"):
         reason = text[len("репорт"):].strip() or "не указана"
         target = message.reply_to_message.from_user
@@ -239,7 +236,7 @@ async def main_handler(message: Message):
         await message.reply("✅ Репорт отправлен админу.")
         return
 
-    # --- автоответы по триггерам ---
+    # 7) Триггеры
     if is_spam(message.from_user.id, message.chat.id, cooldown=15):
         warn = await message.reply("⛔ Не спамь триггерами, дай боту отдохнуть 15 секунд.")
         asyncio.create_task(delete_later(warn, 15))
