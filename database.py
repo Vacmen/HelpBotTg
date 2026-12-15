@@ -50,6 +50,14 @@ def init_db():
         chat_id INTEGER,
         ts REAL
     )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS punishments (
+        user_id INTEGER,
+        chat_id INTEGER,
+        first_name TEXT,
+        type TEXT,
+        until REAL,
+        PRIMARY KEY (user_id, chat_id, type)
+    )""")
     conn.commit()
     conn.close()
 
@@ -217,3 +225,23 @@ def reset_warns(user_id, chat_id):
     c.execute("DELETE FROM warns WHERE user_id = ? AND chat_id = ?", (user_id, chat_id))
     conn.commit()
     conn.close()
+
+# --- наказания ---
+def add_punishment(user_id, chat_id, first_name, ptype, until_ts):
+    conn = sqlite3.connect("tutor.db")
+    c = conn.cursor()
+    c.execute("INSERT OR REPLACE INTO punishments (user_id, chat_id, first_name, type, until) VALUES (?, ?, ?, ?, ?)",
+              (user_id, chat_id, first_name, ptype, until_ts))
+    conn.commit()
+    conn.close()
+
+def get_expired_punishments():
+    conn = sqlite3.connect("tutor.db")
+    c = conn.cursor()
+    now = time.time()
+    c.execute("SELECT user_id, chat_id, first_name, type FROM punishments WHERE until <= ?", (now,))
+    rows = c.fetchall()
+    c.execute("DELETE FROM punishments WHERE until <= ?", (now,))
+    conn.commit()
+    conn.close()
+    return rows
